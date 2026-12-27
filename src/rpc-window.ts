@@ -6,7 +6,6 @@ import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import type { Static } from 'typebox';
 import type { HOME_SPAWN, registerSpawn } from './child-session.ts';
 import { record } from './core/cache.ts';
-import type { PageRequest } from './core/tools.ts';
 import { prepareBranchEntries, type BeforeAgentStartEvent, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, type SessionBeforeCompactEvent } from '@earendil-works/pi-coding-agent';
 import { MemoryReplica } from './memory-replica.ts';
 import { checkWorkspace, readContext } from './remote/workspace.ts';
@@ -16,10 +15,11 @@ import { checkProjectIdentity, prepareProfile, type ProfileSelection } from './p
 import { allowSearch, IMPORT_GUIDANCE, SEARCH_DOC, VIEW_DOC } from './core/prompts.ts';
 import { WINDOW, WINDOW_STEERABLE, windowHandoff } from './prompts.ts';
 import { placeView } from './core/messages.ts';
+import { transcriptPage, type TranscriptRequest } from './tools.ts';
 import { connectWindow, isStringList } from './window-client.ts';
 import { HANDOFF_TIMEOUT, handoffText } from './handoff.ts';
 import { INTERRUPTED_HANDOFF, isActiveRun, queuedWindows, queueWindow, readRun, retainedHandoff, runMessages, unqueueWindow, type FinishReason, type QueuedWindow, type RemoteHandoff, type RemoteWindow } from './runs.ts';
-import { COMPLETED_TYPE, HANDOFF_TYPE, MAIN_GUIDANCE, REPORT_TYPE, runTranscript, textContent, WINDOW_TYPE } from './transcript.ts';
+import { COMPLETED_TYPE, HANDOFF_TYPE, MAIN_GUIDANCE, REPORT_TYPE, textContent, WINDOW_TYPE } from './transcript.ts';
 
 /**
  * What this Pi is to its profile, for RPC hosts: `setStatus` with this key carries it as JSON (see `Role`).
@@ -406,24 +406,35 @@ export async function openRemoteWindow(pi: ExtensionAPI, ctx: ExtensionContext, 
     ensureMarker,
     memory: memory.read,
     /** Read local chats even without an owner. A machine's transcript needs the owner's link. */
-    async page(run: string, page: PageRequest, signal?: AbortSignal) {
+    async page(run: string, page: TranscriptRequest, signal?: AbortSignal) {
       signal?.throwIfAborted();
       checkProfile();
       if (!/^[\w-]+$/.test(run)) return undefined;
+      let info, messages;
       try {
-        const info = readRun(dir, run);
-        if (!info.machine) return runTranscript(runMessages(info), info);
+        info = readRun(dir, run);
+        if (!info.machine) messages = runMessages(info);
       } catch { return undefined; }
+      if (messages) return transcriptPage(messages, info, page);
       await register({ quiet: true });
       if (!connection || !registered) throw new Error('No main window is reachable for remote zoom');
       if (!owns.includes('zoom')) throw new Error('Update and restart the main window to zoom remote agents');
+      const update = 'Update and restart the main window to read individual tool items';
+      if (page.item !== undefined && !owns.includes('zoom-items')) throw new Error(update);
       // A short-lived socket lets cancellation abort the owner's lookup without ending this conversation.
       const lookup = await connectWindow(checkProfile(), () => {}, () => {});
       signal?.addEventListener('abort', lookup.close, { once: true });
       try {
         signal?.throwIfAborted();
-        const text = await lookup.request('zoom', JSON.stringify({ id: run, page }));
-        return text === undefined ? undefined : { page: text };
+        const text = await lookup.request('zoom', JSON.stringify({ id: run, page, zoomItems: true }));
+        if (text === undefined) return undefined;
+        if (page.item === undefined) return { page: text };
+        // A replacement owner may predate item support and reply with a plain overview. Verify the actual lookup too.
+        let reply: unknown;
+        try { reply = JSON.parse(text); } catch { throw new Error(update); }
+        if (!record(reply) || reply.id !== run || reply.item !== page.item || typeof reply.page !== 'string')
+          throw new Error('Invalid tool item response from the main window. ' + update);
+        return { page: reply.page };
       } finally {
         signal?.removeEventListener('abort', lookup.close);
         lookup.close();
