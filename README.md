@@ -39,7 +39,7 @@ Run `/optchat profile` to open the picker at any time. Switching starts a fresh 
 
 A fresh interactive launch uses `--optchat-profile work` if supplied, then the current worktree's project profile, then `OPTCHAT_PROFILE`, then your saved default. If none applies, Pi opens the picker, even if you have only one global profile.
 
-- Highlight a global profile and press uppercase **D** to mark it **(default)** without switching conversations. This preference lives under `OPTCHAT_HOME` (normally `~/.optchat`) separately from the last-used profile.
+- Highlight a global profile and press uppercase **D** to mark it **(default)** without switching conversations. OptChat stores this preference in `~/.optchat/default-profile` (under `OPTCHAT_HOME` when set). Choosing another profile for one session leaves the default intact. A removed profile is ignored.
 - Select **none** for plain Pi with native tools, prompts, caching and compaction. **Esc** selects **none** when no profile is loaded and otherwise keeps the current profile. A global profile named `none` appears as **none (global)**.
 - Press **D** on **none** to clear the saved default. **none (default)** means startup will ask you to choose when no other preference applies.
 - Profiles held by another Pi show **(in-use)**. If a project or saved default is busy at startup, select it in the picker for connection options, choose another profile, or press **Esc** for plain Pi.

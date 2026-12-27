@@ -294,6 +294,21 @@ test('Back from an explicitly chosen busy profile shows the picker instead of re
   } finally { await unlock(); }
 }));
 
+test('Back from a busy default lets this session pick another profile without changing the next startup', () => withHome('oc-default-', async (dir, sessions) => {
+  createProfile('work'); createProfile('personal'); saveDefaultProfile('work');
+  const unlock = await lockProfile(profilePath('work'), 'work · PID 1 · elsewhere');
+  try {
+    const asked: string[] = [], picks = ['work', 'Back', 'personal'];
+    const opened = await start(dir, { select: async title => { asked.push(title.split('\n')[0]); return picks.shift(); } });
+    sessions.push(opened.session);
+    assert.deepEqual(asked, ['OptChat profile', 'work is open in another window', 'OptChat profile']);
+    assert.deepEqual(opened.errors, []);
+    assert.equal(opened.titles[0], 'π personal');
+  } finally { await unlock(); }
+  const next = await start(dir, noPicker); sessions.push(next.session);
+  assert.deepEqual(next.errors, []);
+  assert.equal(next.titles[0], 'π work');
+}));
 
 test('the picker saves and clears a default without switching the current conversation', () => withHome('oc-default-', async (dir, sessions) => {
   createProfile('work'); createProfile('personal');
@@ -345,16 +360,16 @@ test('an unavailable saved default opens the picker and invalid choices preserve
   assert.equal(readDefaultProfile(), 'removed-profile', 'a failed selection does not replace the preference');
 }));
 
-test('startup warns once about a malformed preference and the picker can repair it', () => withHome('oc-default-', async (dir, sessions) => {
-  createProfile('work');
+test('a malformed preference warns once and the picker can repair it with a profile named automatic', () => withHome('oc-default-', async (dir, sessions) => {
+  createProfile('work'); createProfile('automatic');
   writeFileSync(join(process.env.OPTCHAT_HOME!, 'default-profile'), 'not a profile\n');
-  const warnings: string[] = [], picks = ['D:work', 'none'];
+  const warnings: string[] = [], picks = ['D:automatic', 'work'];
   const opened = await start(dir, {
     notify: (text, type) => { if (type === 'warning') warnings.push(text); },
     select: async () => picks.shift(),
   }); sessions.push(opened.session);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Could not read the default profile/);
-  assert.equal(readDefaultProfile(), 'work');
-  assert.deepEqual(opened.titles, []);
+  assert.equal(readDefaultProfile(), 'automatic');
+  assert.equal(opened.titles[0], 'π work');
 }));
