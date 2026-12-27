@@ -69,6 +69,8 @@ Each page shows its character range and total length. If more text remains, it g
 
 For remote runs, update and restart the main window and worker to use item reads. Older peers still support the clipped overview.
 
+Once Pi saves a visible extension message, `zoom` shows its text with a source tag, as in `user|[review-result] Review complete.`. Each notice appears once, even after compaction and restart. Hidden context, image data and the extension’s private message details stay out of this text. Notices do not change tool item numbers.
+
 ### Hand work to a new parent
 
 `spawn({ tasks: [{ task: "Once both reviews finish, address the findings and run the tests." }], adopt: ["aabbccdd", "11223344"] })` starts one coordinator. It receives the workers' IDs and states before its first turn. It can `tell` them, gets their `tell_parent` messages and reports, and waits for them automatically. The old parent stops waiting for them. Messages already sent stay where they went.

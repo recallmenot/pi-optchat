@@ -1,10 +1,10 @@
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseSessionEntries, SessionManager } from '@earendil-works/pi-coding-agent';
+import { parseSessionEntries, sessionEntryToContextMessages, SessionManager, type FileEntry } from '@earendil-works/pi-coding-agent';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { atomicWrite, atomicWriteInDirectory, ensureChildDirectory } from './store.ts';
 import { record } from './core/cache.ts';
-import { COMPLETED_TYPE, HANDOFF_TYPE, MAIN_GUIDANCE, REPORT_TYPE, textContent } from './transcript.ts';
+import { COMPLETED_TYPE, HANDOFF_TYPE, MAIN_GUIDANCE, REPORT_TYPE, textContent, visibleNotice } from './transcript.ts';
 import { isFinishReason, readRuns, isActiveRun, placement, type FinishReason, type Guidance, type RunInfo, type RunState } from './run-record.ts';
 
 export { isActiveRun, placement, readRun, runStates, type FinishReason, type Guidance, type RunInfo, type RunState } from './run-record.ts';
@@ -106,6 +106,12 @@ export const CUT_OFF = 'Pi closed before this agent finished. Its partial transc
 // An untagged legacy handoff (null) must match untagged reports. No active handoff (undefined) matches none.
 const windowOf = (details: unknown) => typeof details === 'object' && details !== null && 'window' in details && typeof details.window === 'string' ? details.window : null;
 
+/** Live and saved runs retain visible extension messages. RPC guidance is handled separately in sessionMessages. */
+export function retainedMessage(entry: FileEntry): AgentMessage[] {
+  if (entry.type === 'message') return entry.message.role === 'custom' && !visibleNotice(entry.message) ? [] : [entry.message];
+  return entry.type === 'custom_message' && visibleNotice(entry) ? sessionEntryToContextMessages(entry) : [];
+}
+
 /** A queued handoff can arrive after its file was reused. A completion on another branch is not our end.
  * Older windows tagged only the handoff request, not the completion marker itself. */
 export function windowEntries(file: string, { id, window }: RunInfo) {
@@ -157,14 +163,13 @@ export function sessionMessages(file: string, run?: RunInfo): AgentMessage[] {
   return entries.flatMap(entry => {
     if (entry.type === 'custom_message' && entry.customType === HANDOFF_TYPE) { handoffWindow = windowOf(entry.details); return []; }
     if (entry.type === 'custom' && entry.customType === COMPLETED_TYPE) { handoffWindow = undefined; return []; }
-    if (entry.type === 'message') return [entry.message];
     // Main-agent guidance in a remote window is saved as an `optchat-report` custom message (rpc-window.ts); keep only that
     // here so subagent reports aren't misattributed as user messages in handoffs or zoom.
-    if (entry.type === 'custom_message' && entry.customType === REPORT_TYPE && textContent(entry.content).startsWith(MAIN_GUIDANCE)) {
+    if (entry.type === 'custom_message' && entry.customType === REPORT_TYPE && entry.display === true && textContent(entry.content).startsWith(MAIN_GUIDANCE)) {
       if (windowOf(entry.details) === handoffWindow) return [];
       return [{ role: 'user' as const, content: entry.content, timestamp: Date.parse(entry.timestamp) }];
     }
-    return [];
+    return retainedMessage(entry);
   });
 }
 
