@@ -20,7 +20,7 @@ import { FileStore } from '../src/store.ts';
 import { Inbox } from '../src/inbox.ts';
 import { PendingReports } from '../src/pending-reports.ts';
 import { noteLimits } from '../src/limits.ts';
-import { WINDOW_TYPE } from '../src/transcript.ts';
+import { COMPLETED_TYPE, WINDOW_TYPE } from '../src/transcript.ts';
 import { readRuns } from '../src/run-record.ts';
 import { queuedWindows, queueWindow, RunHistory } from '../src/runs.ts';
 import { joinHeadless } from '../src/window-bridge.ts';
@@ -958,6 +958,40 @@ test('a persistent project window resumes and starts another conversation after 
       assert.deepEqual(resumed.errors, []);
     } finally { await resumed.close(); }
   } finally { await owner.close(); }
+});
+
+test('a project window retries a missing completion marker without repeating the handoff', async t => {
+  const dir = repository(), ref = project(dir), owner = await start(dir);
+  t.after(owner.close);
+  const window = await start(dir, { persist: true, lifecycle: true });
+  t.after(window.close);
+  await window.session.prompt('First project topic');
+  const manager = window.manager, append = manager.appendCustomEntry.bind(manager);
+  const blocked = t.mock.method(manager, 'appendCustomEntry', (type: string, data?: unknown) => {
+    if (type === COMPLETED_TYPE) throw new Error('marker write unavailable');
+    return append(type, data);
+  });
+  await window.session.prompt('/complete');
+  const pending = window.role();
+  assert.ok(pending?.role === 'window' && pending.completed && pending.markerPending);
+  assert.equal(readRuns(ref.dir).find(run => run.id === pending.id)?.handoff?.reason, 'complete');
+  await window.session.prompt('Blocked until the marker is saved');
+  assert.equal(window.sent.length, 2, 'only the first prompt and its handoff reached the model');
+  blocked.mock.restore();
+  await window.session.prompt('Second project topic');
+  const next = window.role();
+  assert.ok(next?.role === 'window' && next.id !== pending.id && !next.markerPending && next.after !== undefined);
+  assert.equal(window.sent.length, 3);
+  assert.equal(manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === COMPLETED_TYPE).length, 1);
+  // The shared memory view can legitimately mention the first topic. The new
+  // conversation itself must contain just the fresh request and no prior reply.
+  const messages = window.sent.at(-1)!.messages.filter(m => m.role !== 'system');
+  assert.deepEqual(messages.map(m => m.role), ['user']);
+  const prompt = JSON.stringify(messages[0].content).split('</chat>').at(-1)!;
+  assert.match(prompt, /Second project topic/);
+  assert.doesNotMatch(prompt, /First project topic|Blocked until the marker is saved/);
+  assert.deepEqual(window.bindings(), [profileBinding(ref)]);
+  assert.deepEqual(window.errors, []);
 });
 
 test('worker and worker-window flags bypass the local project even with a non-profile display name', async () => {

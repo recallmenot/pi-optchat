@@ -55,7 +55,7 @@ async function headless(mode: 'print' | 'json' | 'rpc', options: {
       return stream;
     },
   });
-  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false, keepRecentTokens: 1 }, cacheWarming: 'off', retry: { enabled: false } });
+  const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, cacheWarming: 'off', retry: { enabled: false } });
   const loader = new DefaultResourceLoader({ cwd: dir, agentDir: join(dir, 'agent'), settingsManager,
     noExtensions: true, noContextFiles: true, noSkills: true, noPromptTemplates: true, extensionFactories: [...options.earlier ? [options.earlier] : [], optchat, ...options.later ? [options.later] : []] });
   await loader.reload();
