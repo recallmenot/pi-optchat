@@ -196,27 +196,58 @@ test('plain RPC preserves an earlier extension’s cache policy until a profile 
   } finally { await pi.close(); }
 });
 
-test('Pi compaction runs without an OptChat profile and remains blocked with an active profile', async () => {
-  for (const mode of ['print', 'rpc'] as const) for (const flag of [undefined, 'work']) {
-    const pi = await headless(mode, { flag });
+for (const mode of ['print', 'json', 'rpc'] as const) for (const [role, options] of [
+  ['plain Pi', {}], ['explicit profile', { flag: 'work' }], ['saved binding', { bound: 'work' }],
+] as const) {
+  test(`${mode} compaction in ${role}`, async () => {
+    const pi = await headless(mode, options);
     try {
+      pi.session.settingsManager.applyOverrides({ compaction: { keepRecentTokens: 1 } });
       await pi.ask('Remember the first step.');
       await pi.ask('Continue with the next step.');
-      if (flag) {
+      if (role !== 'plain Pi') {
+        assert.deepEqual(pi.bindings(), [{ name: 'work' }]);
         await assert.rejects(pi.session.compact(), /Compaction cancelled/);
         assert.match(pi.notes.at(-1) ?? '', /OptChat manages history/);
-        assert.ok(!pi.session.sessionManager.getEntries().some(e => e.type === 'compaction'));
+        assert.ok(!pi.entries().some(e => e.type === 'compaction'));
       } else {
         const result = await pi.session.compact();
         assert.ok(result.summary.length > 0);
-        assert.equal(pi.session.sessionManager.getEntries().filter(e => e.type === 'compaction').length, 1, `${mode}: Pi saved its summary`);
+        assert.deepEqual(pi.entries().filter(e => e.type === 'compaction').map(e => e.summary), [result.summary]);
         assert.ok(!pi.notes.some(note => note.includes('Pi compaction is disabled')));
         assert.equal(await pi.ask('Continue after compaction.'), 'OK to: Continue after compaction.');
         assert.deepEqual(pi.bindings(), [], 'compaction did not activate OptChat');
       }
       assert.deepEqual(pi.errors, []);
     } finally { await pi.close(); }
-  }
+  });
+}
+
+test('plain RPC keeps an earlier extension’s summary when Pi automatically compacts before a prompt', async () => {
+  const reasons: string[] = [], summary = 'Earlier work summarized by the host.';
+  const pi = await headless('rpc', { earlier: ext => {
+    ext.on('session_before_compact', ({ reason, preparation }) => {
+      reasons.push(reason);
+      return { compaction: { summary, firstKeptEntryId: preparation.firstKeptEntryId, tokensBefore: preparation.tokensBefore } };
+    });
+  } });
+  try {
+    await pi.ask('Long initial context. '.repeat(1000));
+    await pi.ask('Keep this step.');
+    // Let Pi cross the threshold on the next request, without invoking /compact.
+    assert.ok(pi.session.model);
+    pi.session.settingsManager.applyOverrides({ compaction: { enabled: true, reserveTokens: pi.session.model.contextWindow - 4000, keepRecentTokens: 1 } });
+    assert.equal(await pi.ask('Continue.'), 'OK to: Continue.');
+    assert.deepEqual(reasons, ['threshold']);
+    assert.deepEqual(pi.entries().filter(e => e.type === 'compaction').map(e => e.summary), [summary]);
+    const request = pi.sent.at(-1)!;
+    assert.ok(request.includes(summary));
+    assert.ok(request.includes('Keep this step.'));
+    assert.doesNotMatch(request, /Long initial context/);
+    assert.deepEqual(pi.bindings(), []);
+    assert.ok(!pi.notes.some(note => note.includes('Pi compaction is disabled')));
+    assert.deepEqual(pi.errors, []);
+  } finally { await pi.close(); }
 });
 
 test('the main chat\'s answers save the subscription\'s limits in its profile, and a refused one is noted there; plain Pi saves none', async () => {
