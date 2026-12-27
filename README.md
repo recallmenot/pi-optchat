@@ -81,6 +81,8 @@ Creation adds `/.pi/optchat/` to Git's local exclude file when needed. Resolve a
 
 ## Commands
 
+When a profile opens with an empty editor, the bar below it shows `/optchat profile` and the profile name if space permits. Typing, pasting or opening with a draft hides the hint for that session, even if you switch away and resume it in the same Pi process.
+
 | Command | Action |
 | --- | --- |
 | `/optchat` | Status and actions menu. |
