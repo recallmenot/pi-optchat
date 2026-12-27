@@ -1263,14 +1263,14 @@ export class Children {
    * (see `RunInfo.window`). Its agent loop, tools and transcript stay there; this process keeps its record and delivers its handoff.
    */
   private registerWindow(window: RemoteWindow) {
-    const { id, task, cwd, model, thinking, title, pid, session, after, completing, persistent } = window, known = this.history.records.get(id);
+    const { id, task, cwd, model, thinking, title, pid, session, after, afterEntry, completing, persistent } = window, known = this.history.records.get(id);
     // A project window retrying delivery can still replace an undelivered
     // interruption. Do not reopen the run or restore ordinary routing.
     if (this.options.canPersist && completing && known?.window && known.handoff && !known.handoff.delivered && known.handoff.reason !== 'complete') return false;
     if (known && (placement(known) !== 'window' || (known.window?.completing || this.completingWindows.has(id)) && !completing)) {
       throw new Error(`${id} is already ${known.handoff || known.window?.completing || this.completingWindows.has(id) ? 'ending or ended' : 'a run'} in this profile`);
     }
-    const where = { pid, session, after, ...(persistent ? { persistent: true } : {}), ...(completing ? { completing: true } : {}) };
+    const where = { pid, session, after, afterEntry, ...(persistent ? { persistent: true } : {}), ...(completing ? { completing: true } : {}) };
     this.save(known ? { ...known, cwd, model, thinking, window: where } : { id, task, cwd, model, thinking, ...(title ? { title } : {}), parentSession: this.options.parentSession ?? '',
       depth: 1, started: Date.now(), state: 'running', guidance: [], connected: true, window: where });
     if (completing) this.markCompleting(id);
@@ -1476,7 +1476,7 @@ export class Children {
     if (run.sessionFile || !from || !existsSync(from)) return;
     let copy: string | undefined;
     try {
-      const own = windowEntries(from, run.id, run.window?.after);
+      const own = windowEntries(from, run);
       if (!own.length) return;
       copy = this.history.saveTranscript(run.id, own.map(entry => JSON.stringify(entry)).join('\n') + '\n');
       if (!copy) return;
